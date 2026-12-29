@@ -103,12 +103,12 @@ if TRADE_MODE not in ("long_only", "short_only", "both"):
     TRADE_MODE = "both"
 
 # Universe
-PAIR_LIMIT = int(os.getenv("PAIR_LIMIT", 260))
+PAIR_LIMIT = int(os.getenv("PAIR_LIMIT", 40))
 TOP_MOVER_COUNT = int(os.getenv("TOP_MOVER_COUNT", 60))
-MIN_QUOTE_VOL_USDT = float(os.getenv("MIN_QUOTE_VOL_USDT", 2_500_000))
-MAX_SPREAD_BPS = float(os.getenv("MAX_SPREAD_BPS", 35))
+MIN_QUOTE_VOL_USDT = float(os.getenv("MIN_QUOTE_VOL_USDT", 10_000_000))
+MAX_SPREAD_BPS = float(os.getenv("MAX_SPREAD_BPS", 15))
 ALLOW_ONLY_ACTIVE = os.getenv("ALLOW_ONLY_ACTIVE", "1") == "1"
-USE_TOP_MOVERS_ONLY = os.getenv("USE_TOP_MOVERS_ONLY", "1") == "1"
+USE_TOP_MOVERS_ONLY = os.getenv("USE_TOP_MOVERS_ONLY", "0") == "1"
 
 # Timeframes
 TF_EXEC = "5m"
@@ -140,7 +140,7 @@ VOL_MULT = float(os.getenv("VOL_MULT", 0.95))
 # Quality scoring
 # Mandatory: 15m reversal structure + 5m divergence + 5m BOS + valid trade builder
 # Secondary factors: breakout hold, exhaustion, candle, volume, EMA, HTF context
-MIN_QUALITY_SCORE = int(os.getenv("MIN_QUALITY_SCORE", 3))
+MIN_QUALITY_SCORE = int(os.getenv("MIN_QUALITY_SCORE", 5))
 
 # Trade quality / location filters
 LOCATION_LOOKBACK_15M = int(os.getenv("LOCATION_LOOKBACK_15M", 20))
@@ -158,12 +158,12 @@ if STOP_METHOD not in ("ATR", "STRUCT", "WIDER"):
 ATR_STOP_MULT = float(os.getenv("ATR_STOP_MULT", 1.8))
 WICK_STOP_BUFFER_PCT = float(os.getenv("WICK_STOP_BUFFER_PCT", 0.0015))
 MIN_RISK_PCT = float(os.getenv("MIN_RISK_PCT", 0.0005))
-MIN_RR = float(os.getenv("MIN_RR", 1.35))
+MIN_RR = float(os.getenv("MIN_RR", 1.60))
 TP_LOOKBACK_15M = int(os.getenv("TP_LOOKBACK_15M", 80))
 STOP_TRIGGER_BUFFER_PCT = float(os.getenv("STOP_TRIGGER_BUFFER_PCT", 0.0005))
 
 # Multi-trade behavior / cooldowns
-MAX_OPEN_TRADES = int(os.getenv("MAX_OPEN_TRADES", 10))
+MAX_OPEN_TRADES = int(os.getenv("MAX_OPEN_TRADES", 3))
 COIN_COOLDOWN_SEC = int(os.getenv("COIN_COOLDOWN_SEC", 1200))
 WINDOW = int(os.getenv("WINDOW", 900))
 STOP_PENALTY_WINDOW = int(os.getenv("STOP_PENALTY_WINDOW", 3600))
