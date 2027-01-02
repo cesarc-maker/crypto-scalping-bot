@@ -1,0 +1,20 @@
+# Crypto Profits: isolated paper observation candidate
+
+**Not deployed.** Base: c2a272a25cc2be5271ec598dde03c5a5e1dbfa57. No live order execution, no changes to strategy parameters, signal admission, Telegram wording, cooldowns or in-memory open-trade rules. No additional exchange requests. No credentials in the ledger.
+
+## Use after separately approved deployment
+Set PAPER_LEDGER_PATH to an absolute file within a verified persistent, writable mount (e.g. /var/data/paper-signals.sqlite). Unset by default; do not set to ephemeral storage. Confirm single writer, storage availability, cost, backup/export access and quiet deploy window first. A new disk and deployment can interrupt the scanner. RENDER_GIT_COMMIT identifies the code version. Use the standard-library SQLite WAL database and an online SQLite-consistent backup, not a copy of only the live .sqlite file. Keep backups private. Use python paper_ledger.py /var/data/paper-signals.sqlite paper-signals.csv on an authorized host for read-only CSV export. Never expose the CSV through an unauthenticated web route.
+
+## Measurement
+Each emitted signal has a unique independent observation ID, display ID, venue/side, levels, candle reference/time, revision, send time, accepted/attempted deliveries (counts of send requests, not people), quote events and separately the original bot terminal label/observed price and terminal delivery counts. The observer is one-way and asynchronous. It never controls the live cap or penalty, never sends messages, never restores live trades.
+
+A shadow round trip is merely a sampled bid/ask proxy. First timestamped fresh post-delivery quote (5-second freshness, 30-second maximum gap) must have both sides strictly inside stop/target and be at least as favorable as the closed-candle reference. Otherwise no qualified entry; no chasing. Missing/stale quotes remain unresolved if there is a gap. Long entry ask and exit bid; short entry bid and exit ask. Sampled target capped at target, stop uses observed quote including overshoot. Illustrative cost 10 bps per side includes no funding, depth or additional slippage; net R is on modeled entry-to-stop risk only. Ticker time may not be quote-specific, intervening thresholds may be missed, and simulated outcomes are not verified fills.
+
+The independent DB survives restarts; outstanding shadow trades are flagged unresolved due to the observation gap. The old live tracker deliberately does not resume past positions. Even without restart, when live tracker closes and stops sampling, unresolved shadow outcomes are kept as such. Separate future historical/continuous quote reconciliation may establish sequence; do not guess. Duplicate event IDs are idempotent; distinct emitted alerts with colliding display IDs remain distinct.
+
+A queue/storage failure logs an explicit health error and stops accepting events, leaving live decisions unaffected; a reachable database records the session fault, and running sessions left by abrupt termination are marked unclean on startup. Abrupt shutdown may lose queued uncommitted observations. Exclude compromised sessions from confident performance analysis without reconciling independent alert counts, and report all unresolved/no-entry rows. No aggregate win-rate claim from this prototype or old incomplete alerts. Monitor actual data freshness/coverage, time-to-first quote, event loss and resource use before financial decisions.
+
+## Offline testing
+Run python -m unittest -v test_paper_ledger.py with existing requirements installed. Tests retrieve the frozen baseline from Git history or a local baseline file. No real network requests, Telegram messages or broker operations. Mocked scanner entry, cap/restart and tracker penalty parity, durable sessions, duplicate IDs, storage errors, stale/reference/fast target cases, sampled long/short outcomes, delivery counts, CSV. Fixture coverage, not a production soak test nor a claim that live timing/venue quote fields will always be available.
+
+No historical levels were populated from incomplete logs; keep pre-deployment alerts separate with their known provenance.

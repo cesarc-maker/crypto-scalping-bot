@@ -2,6 +2,8 @@ import os
 import time
 import threading
 import logging
+import uuid
+from paper_ledger import start_observer, ms, number
 from datetime import datetime, timezone
 from typing import Dict, Any, Optional, List, Tuple
 
@@ -206,6 +208,17 @@ stats_lock = threading.Lock()
 symbol_state: Dict[str, Dict[str, Any]] = {}
 _debug_log_count = 0
 
+# Optional observer only; no restoring live open trades/cooldowns from SQLite.
+paper_observer = None
+
+def _paper_event(trade, kind, data, ts=None):
+    try:
+        if paper_observer is not None and trade.get("_paper_observation_id"):
+            paper_observer.emit(trade["_paper_observation_id"], kind, data, ts)
+    except Exception:
+        log.error("Paper ledger observer unavailable; live strategy unchanged")
+
+
 # ======================================================
 # HELPERS
 # ======================================================
@@ -289,26 +302,34 @@ TELEGRAM_API = "https://api.telegram.org"
 
 
 def send_telegram(text: str):
+    attempted, accepted = 0, 0
     if not BOT_TOKEN:
         log.error("BOT_TOKEN missing")
-        return
+        return {"attempted": attempted, "accepted": accepted}
     if not CHAT_IDS:
         log.warning("No chat IDs configured")
-        return
+        return {"attempted": attempted, "accepted": accepted}
 
     max_len = 3800
     chunks = [text[i:i + max_len] for i in range(0, len(text), max_len)]
 
     for cid in CHAT_IDS:
         for ch in chunks:
+            attempted += 1
             try:
                 url = f"{TELEGRAM_API}/bot{BOT_TOKEN}/sendMessage"
                 r = requests.post(url, json={"chat_id": cid, "text": ch}, timeout=10)
                 log.info("Telegram send | chat_id=%s | status=%s | body=%s", cid, r.status_code, r.text[:300])
                 if r.status_code >= 400:
                     log.error("Telegram HTTP %s: %s", r.status_code, r.text[:300])
+                try:
+                    if 200 <= r.status_code < 300 and r.json().get("ok") is True:
+                        accepted += 1
+                except Exception:
+                    pass
             except Exception as e:
                 log.error("Telegram error for %s: %s", cid, e)
+    return {"attempted": attempted, "accepted": accepted}
 
 
 def send_startup():
@@ -1210,7 +1231,15 @@ def send_signal(trade: Dict[str, Any]):
         f"🕐 {ct_time_str()} | {trade['ex_name'].upper()}\n\n"
         "⚠️ Not financial advice. Info only."
     )
-    send_telegram(msg)
+    if paper_observer is not None:
+        try:
+            trade["_paper_observation_id"] = uuid.uuid4().hex
+            fields = ("trade_id", "ex_name", "symbol", "direction", "created_ts", "exec_ts", "entry", "stop", "tp")
+            _paper_event(trade, "signal", {k: trade[k] for k in fields}, ms())
+        except Exception:
+            log.error("Paper ledger signal observation failed")
+    delivery = send_telegram(msg)
+    _paper_event(trade, "delivery", delivery, ms())
     add_open_trade(trade)
     touch_signal(trade["ex_name"], trade["symbol"], trade["direction"])
     log.info("Signal sent → %s %s %s", trade["ex_name"], trade["symbol"], trade["direction"])
@@ -1225,7 +1254,8 @@ def send_status(ex_name: str, symbol: str, direction: str, text: str):
 # ======================================================
 
 
-def _record_closed(trade: Dict[str, Any], outcome: str, exit_price: float):
+def _record_closed(trade: Dict[str, Any], outcome: str, exit_price: float, delivery=None):
+    _paper_event(trade, "bot_outcome", {"outcome": outcome, "price": float(exit_price), **(delivery or {})}, ms())
     with stats_lock:
         closed_trades.append({
             "trade_id": trade["trade_id"],
@@ -1258,6 +1288,12 @@ def tracker_loop():
                     continue
 
                 ticker = ex.fetch_ticker(trade["symbol"])
+                # Read the already-fetched ticker. No added exchange requests.
+                if paper_observer is not None:
+                    _paper_event(trade, "quote", {
+                        "bid": number(ticker.get("bid")), "ask": number(ticker.get("ask")),
+                        "timestamp": number(ticker.get("timestamp")), "last": number(ticker.get("last")),
+                    }, ms())
                 px = float(ticker.get("last") or ticker.get("close") or 0.0)
                 if px <= 0:
                     continue
@@ -1267,28 +1303,28 @@ def tracker_loop():
                 direction = trade["direction"]
 
                 if direction == "LONG" and stop_hit_long(px, stop):
-                    send_telegram(f"❌ SL HIT — {trade['symbol']} (LONG) ({trade['ex_name'].upper()})")
+                    delivery = send_telegram(f"❌ SL HIT — {trade['symbol']} (LONG) ({trade['ex_name'].upper()})")
                     apply_stop_penalty(trade["ex_name"], trade["symbol"], "LONG")
-                    _record_closed(trade, "LOSS", px)
+                    _record_closed(trade, "LOSS", px, delivery)
                     remove_open_trade(key)
                     continue
 
                 if direction == "SHORT" and stop_hit_short(px, stop):
-                    send_telegram(f"❌ SL HIT — {trade['symbol']} (SHORT) ({trade['ex_name'].upper()})")
+                    delivery = send_telegram(f"❌ SL HIT — {trade['symbol']} (SHORT) ({trade['ex_name'].upper()})")
                     apply_stop_penalty(trade["ex_name"], trade["symbol"], "SHORT")
-                    _record_closed(trade, "LOSS", px)
+                    _record_closed(trade, "LOSS", px, delivery)
                     remove_open_trade(key)
                     continue
 
                 if direction == "LONG" and px >= tp:
-                    send_telegram(f"🏁 TP HIT — {trade['symbol']} (LONG) ({trade['ex_name'].upper()})")
-                    _record_closed(trade, "WIN", px)
+                    delivery = send_telegram(f"🏁 TP HIT — {trade['symbol']} (LONG) ({trade['ex_name'].upper()})")
+                    _record_closed(trade, "WIN", px, delivery)
                     remove_open_trade(key)
                     continue
 
                 if direction == "SHORT" and px <= tp:
-                    send_telegram(f"🏁 TP HIT — {trade['symbol']} (SHORT) ({trade['ex_name'].upper()})")
-                    _record_closed(trade, "WIN", px)
+                    delivery = send_telegram(f"🏁 TP HIT — {trade['symbol']} (SHORT) ({trade['ex_name'].upper()})")
+                    _record_closed(trade, "WIN", px, delivery)
                     remove_open_trade(key)
                     continue
 
@@ -1435,6 +1471,8 @@ def home():
 
 
 if __name__ == "__main__":
+    paper_observer = start_observer(os.getenv("PAPER_LEDGER_PATH", ""),
+                                    os.getenv("RENDER_GIT_COMMIT", "unknown"))
     threading.Thread(target=scanner_loop, daemon=True).start()
     threading.Thread(target=tracker_loop, daemon=True).start()
     app.run(host="0.0.0.0", port=PORT)
