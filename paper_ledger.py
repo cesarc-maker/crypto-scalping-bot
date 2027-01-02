@@ -190,6 +190,7 @@ class Observer:
     def _run(self,path,revision):
         try:
             ledger=Ledger(path,revision)
+            LOG.info("Paper ledger SQLite ready; prior unresolved rows preserved")
         except Exception:
             self._fail()
             return
@@ -201,6 +202,11 @@ class Observer:
                     break
                 try:
                     ledger.record(e)
+                    if e["kind"] in ("signal", "bot_outcome"):
+                        row = ledger.db.execute("SELECT status,bot_outcome FROM signals WHERE id=?",
+                                                (e["signal_id"],)).fetchone()
+                        LOG.info("Paper ledger committed | id=%s | event=%s | status=%s | bot_outcome=%s",
+                                 e["signal_id"], e["kind"], row["status"], row["bot_outcome"])
                 except Exception:
                     self._fail()
                 finally:
